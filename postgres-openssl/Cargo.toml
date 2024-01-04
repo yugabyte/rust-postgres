@@ -1,25 +1,27 @@
 [package]
-name = "postgres-openssl"
+name = "yb-postgres-openssl"
 version = "0.5.3"
 authors = ["Steven Fackler <sfackler@gmail.com>"]
 edition = "2024"
 license = "MIT OR Apache-2.0"
-description = "TLS support for tokio-postgres via openssl"
-repository = "https://github.com/rust-postgres/rust-postgres"
+homepage = "https://www.yugabyte.com/"
+documentation = "https://docs.yugabyte.com/stable/drivers-orms/rust/yb-rust-postgres"
+description = "TLS support for yb-tokio-postgres via openssl"
+repository = "https://github.com/yugabyte/rust-postgres"
 readme = "../README.md"
 rust-version = "1.85"
 
 [features]
 default = ["runtime"]
-runtime = ["tokio-postgres/runtime"]
+runtime = ["yb-tokio-postgres/runtime"]
 
 [dependencies]
 openssl = "0.10"
 tokio = "1.0"
 tokio-openssl = "0.6"
-tokio-postgres = { version = "0.7.14", default-features = false }
+yb-tokio-postgres = "0.7.10-yb-1-beta"
 
 [dev-dependencies]
 futures-util = { version = "0.3", default-features = false }
 tokio = { version = "1.0", features = ["macros", "net", "rt"] }
-postgres = "0.19.8"
+yb-postgres = "0.19.7-yb-1-beta"
