@@ -126,8 +126,8 @@ pub enum Host {
 ///     will perform direct TLS handshake, this only works for PostgreSQL 17 and
 ///     newer.
 ///     Note that you will need to setup ALPN of TLS client configuration to
-///     `postgresql` when using direct TLS. If you are using postgres_openssl
-///     as TLS backend, a `postgres_openssl::set_postgresql_alpn` helper is
+///     `postgresql` when using direct TLS. If you are using yb_postgres_openssl
+///     as TLS backend, a `yb_postgres_openssl::set_postgresql_alpn` helper is
 ///     provided for that.
 ///     If set to `postgres`, the default value, it follows original postgres
 ///     wire protocol to perform the negotiation.

@@ -3,7 +3,7 @@ use jiff_02::{
     civil::{Date as JiffDate, DateTime, Time},
 };
 use std::fmt;
-use tokio_postgres::{
+use yb_tokio_postgres::{
     Client,
     types::{Date, FromSqlOwned, Timestamp},
 };
