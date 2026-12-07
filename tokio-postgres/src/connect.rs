@@ -222,6 +222,11 @@ where
     }
 
     if let Err(e) = check_and_refresh(&mut tls, config).await {
+        // The configured hosts may lie outside the requested node type or
+        // topology, so a caller that restricted either must get the error.
+        if restricts_fallback(config) {
+            return Err(e);
+        }
         warn!(
             "Failed to establish control connection to available servers: {}. Falling back \
              to the upstream driver behaviour and attempting a connection to the configured host(s) {:?}",
@@ -241,12 +246,8 @@ where
             Ok(host) => host,
             Err(e) => {
                 // Only fallback to an upstream driver connection when the caller put
-                // no restriction on which node it will accept (`only-rr`,
-                // `only-primary` and `fallback_to_topology_keys_only`).
-                if config.load_balance == "only-rr"
-                    || config.load_balance == "only-primary"
-                    || (!config.topology_keys.is_empty() && config.fallback_to_topology_keys_only)
-                {
+                // no restriction on which node it will accept.
+                if restricts_fallback(config) {
                     return Err(e);
                 }
                 warn!(
@@ -308,6 +309,16 @@ where
             }
         }
     }
+}
+
+/// Whether the caller restricted which nodes it accepts (`only-rr`,
+/// `only-primary`, or topology keys with `fallback_to_topology_keys_only`), in
+/// which case `yb_connect` must not fall back to an upstream connection to the
+/// configured hosts.
+fn restricts_fallback(config: &Config) -> bool {
+    config.load_balance == "only-rr"
+        || config.load_balance == "only-primary"
+        || (!config.topology_keys.is_empty() && config.fallback_to_topology_keys_only)
 }
 
 fn increase_connection_count(host: Host) {
@@ -1107,4 +1118,40 @@ where
     });
 
     Ok((client, connection))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::restricts_fallback;
+    use crate::Config;
+
+    fn config(params: &str) -> Config {
+        format!("postgresql://127.0.0.1:5434,127.0.0.2:5434/yugabyte?{params}")
+            .parse()
+            .unwrap()
+    }
+
+    #[test]
+    fn fallback_to_topology_keys_only_restricts_fallback() {
+        assert!(restricts_fallback(&config(
+            "load_balance=true&topology_keys=cloud1.datacenter1.rack2&fallback_to_topology_keys_only=true"
+        )));
+        assert!(!restricts_fallback(&config(
+            "load_balance=true&topology_keys=cloud1.datacenter1.rack2"
+        )));
+        // The flag only applies together with topology keys.
+        assert!(!restricts_fallback(&config(
+            "load_balance=true&fallback_to_topology_keys_only=true"
+        )));
+    }
+
+    #[test]
+    fn only_node_type_modes_restrict_fallback() {
+        for lb in ["only-rr", "only-primary"] {
+            assert!(restricts_fallback(&config(&format!("load_balance={lb}"))));
+        }
+        for lb in ["true", "any", "prefer-rr", "prefer-primary"] {
+            assert!(!restricts_fallback(&config(&format!("load_balance={lb}"))));
+        }
+    }
 }
