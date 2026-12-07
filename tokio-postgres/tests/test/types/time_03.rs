@@ -166,7 +166,10 @@ async fn test_special_params_without_wrapper() {
             .unwrap()
             .try_get::<_, T>(0)
             .unwrap_err();
-        assert_eq!(err.to_string(), "error deserializing column 0");
+        assert_eq!(
+            err.to_string(),
+            "error deserializing column 0: value too large to decode"
+        );
     }
 
     let mut client = crate::connect("user=postgres").await;
