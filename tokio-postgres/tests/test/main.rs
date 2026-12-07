@@ -1189,7 +1189,7 @@ async fn query_typed_no_transaction() {
         .await
         .unwrap();
 
-    let rows: Vec<tokio_postgres::Row> = client
+    let rows: Vec<yb_tokio_postgres::Row> = client
         .query_typed(
             "SELECT name, age, 'literal', 5 FROM foo WHERE name <> $1 AND age < $2 ORDER BY age",
             &[(&"alice", Type::TEXT), (&50i32, Type::INT4)],
@@ -1236,7 +1236,7 @@ async fn query_typed_with_transaction() {
 
     let transaction = client.transaction().await.unwrap();
 
-    let rows: Vec<tokio_postgres::Row> = transaction
+    let rows: Vec<yb_tokio_postgres::Row> = transaction
         .query_typed(
             "INSERT INTO foo (name, age) VALUES ($1, $2), ($3, $4), ($5, $6) returning name, age",
             &[
@@ -1263,7 +1263,7 @@ async fn query_typed_with_transaction() {
         ]
     );
 
-    let rows: Vec<tokio_postgres::Row> = transaction
+    let rows: Vec<yb_tokio_postgres::Row> = transaction
         .query_typed(
             "SELECT name, age, 'literal', 5 FROM foo WHERE name <> $1 AND age < $2 ORDER BY age",
             &[(&"alice", Type::TEXT), (&50i32, Type::INT4)],

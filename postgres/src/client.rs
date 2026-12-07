@@ -101,9 +101,9 @@ impl Client {
     /// # Example
     ///
     /// ```no_run
-    /// use postgres::{Client, NoTls, types::Type};
+    /// use yb_postgres::{Client, NoTls, types::Type};
     ///
-    /// # fn main() -> Result<(), postgres::Error> {
+    /// # fn main() -> Result<(), yb_postgres::Error> {
     /// let mut client = Client::connect("host=localhost user=postgres", NoTls)?;
     ///
     /// let bar = 1i32;
@@ -375,10 +375,10 @@ impl Client {
     ///
     /// # Examples
     /// ```no_run
-    /// # use postgres::{Client, NoTls};
-    /// use postgres::types::{ToSql, Type};
+    /// # use yb_postgres::{Client, NoTls};
+    /// use yb_postgres::types::{ToSql, Type};
     /// use fallible_iterator::FallibleIterator;
-    /// # fn main() -> Result<(), postgres::Error> {
+    /// # fn main() -> Result<(), yb_postgres::Error> {
     /// # let mut client = Client::connect("host=localhost user=postgres", NoTls)?;
     ///
     /// let params: Vec<(String, Type)> = vec![
@@ -587,7 +587,7 @@ impl Client {
     /// ```no_run
     /// use yb_postgres::{Client, NoTls};
     ///
-    /// # fn main() -> Result<(), postgres::Error> {
+    /// # fn main() -> Result<(), yb_postgres::Error> {
     /// let mut client = Client::connect("host=localhost user=postgres", NoTls)?;
     ///
     /// let mut transaction = client.transaction()?;
