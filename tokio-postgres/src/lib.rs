@@ -124,8 +124,11 @@
 //! | `with-time-0_3` | Enable support for the 0.3 version of the `time` crate. | [time](https://crates.io/crates/time/0.3.0) 0.3 | no |
 #![warn(rust_2018_idioms, clippy::all, missing_docs)]
 
+#[cfg(feature = "runtime")]
 use config::Host;
+#[cfg(feature = "runtime")]
 use connect::decrease_connection_count;
+#[cfg(feature = "runtime")]
 use log::info;
 
 pub use crate::cancel_token::CancelToken;
@@ -211,13 +214,13 @@ where
 }
 
 ///close connection to server
+///
+/// Requires the `runtime` Cargo feature (enabled by default).
+#[cfg(feature = "runtime")]
 pub fn close(client: &Client) {
     if let Some(socket_config) = client.get_socket_config() {
         if let Some(hostname) = socket_config.hostname {
-            info!(
-                "Closing one connection to {}",
-                hostname
-            );
+            info!("Closing one connection to {}", hostname);
             decrease_connection_count(Host::Tcp(hostname));
         }
     }

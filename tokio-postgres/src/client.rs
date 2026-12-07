@@ -220,6 +220,7 @@ impl Client {
         self.socket_config = Some(socket_config);
     }
 
+    #[cfg(feature = "runtime")]
     pub(crate) fn get_socket_config(&self) -> Option<SocketConfig> {
         self.socket_config.clone()
     }

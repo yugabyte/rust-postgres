@@ -7,13 +7,13 @@ use crate::{Client, Config, Connection, Error, SimpleQueryMessage, Socket};
 use futures_util::{FutureExt, Stream};
 use lazy_static::lazy_static;
 use log::{debug, info, warn};
+use rand::RngExt;
 use rand::seq::SliceRandom;
-use rand::Rng;
 use std::collections::HashMap;
 use std::future::{self, Future};
 use std::pin::pin;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::Poll;
 use std::time::{Duration, Instant};
 use std::{cmp, io};
@@ -268,7 +268,10 @@ where
             let public_host_map = PUBLIC_HOST_MAP.lock().unwrap().clone();
             let public_host = public_host_map.get(&host.clone());
             if public_host.is_none() {
-                info!("Public host not available for private host {:?}, adding this to failed host list and trying another server", host.clone());
+                info!(
+                    "Public host not available for private host {:?}, adding this to failed host list and trying another server",
+                    host.clone()
+                );
                 decrease_connection_count(host.clone());
                 add_to_failed_host_list(host.clone());
                 continue;
@@ -296,7 +299,10 @@ where
         {
             Ok((client, connection)) => return Ok((client, connection)),
             Err(_e) => {
-                info!("Not able to create connection to {:?}, adding it to failed host list and trying a different host.",  hostname.clone());
+                info!(
+                    "Not able to create connection to {:?}, adding it to failed host list and trying a different host.",
+                    hostname.clone()
+                );
                 decrease_connection_count(host.clone());
                 add_to_failed_host_list(host);
             }
@@ -401,7 +407,8 @@ fn get_least_loaded_server(config: &Config) -> Result<Host, Error> {
     if least_host.is_empty() {
         if !(config.load_balance == "prefer-primary" || config.load_balance == "prefer-rr") {
             if config.topology_keys.is_empty() || !config.fallback_to_topology_keys_only {
-                least_host = get_least_loaded_hosts(host_list, conn_map.clone(), failed_host_list.clone());
+                least_host =
+                    get_least_loaded_hosts(host_list, conn_map.clone(), failed_host_list.clone());
             } else {
                 return Err(Error::connect(io::Error::new(
                     io::ErrorKind::ConnectionRefused,
@@ -409,12 +416,21 @@ fn get_least_loaded_server(config: &Config) -> Result<Host, Error> {
                 )));
             }
         } else {
-            least_host = get_least_loaded_hosts(host_list, conn_map.clone(), failed_host_list.clone());
+            least_host =
+                get_least_loaded_hosts(host_list, conn_map.clone(), failed_host_list.clone());
             if least_host.is_empty() {
-                if config.load_balance == "prefer-rr"{
-                    least_host = get_least_loaded_hosts(host_list_primary, conn_map.clone(), failed_host_list.clone());
+                if config.load_balance == "prefer-rr" {
+                    least_host = get_least_loaded_hosts(
+                        host_list_primary,
+                        conn_map.clone(),
+                        failed_host_list.clone(),
+                    );
                 } else {
-                    least_host = get_least_loaded_hosts(host_list_rr, conn_map.clone(), failed_host_list.clone());
+                    least_host = get_least_loaded_hosts(
+                        host_list_rr,
+                        conn_map.clone(),
+                        failed_host_list.clone(),
+                    );
                 }
             }
         }
@@ -425,8 +441,11 @@ fn get_least_loaded_server(config: &Config) -> Result<Host, Error> {
             "Following hosts have the least number of connections: {:?}, chosing one randomly",
             least_host
         );
-        let num = rand::thread_rng().gen_range(0..least_host.len());
-        Ok(least_host.get(num).cloned().expect("least loaded host value is None"))
+        let num = rand::rng().random_range(0..least_host.len());
+        Ok(least_host
+            .get(num)
+            .cloned()
+            .expect("least loaded host value is None"))
     } else {
         Err(Error::connect(io::Error::new(
             io::ErrorKind::ConnectionRefused,
@@ -435,7 +454,11 @@ fn get_least_loaded_server(config: &Config) -> Result<Host, Error> {
     }
 }
 
-fn get_least_loaded_hosts(hosts: Vec<Host>, conn_map: HashMap<Host, i64>, failed_hosts: HashMap<Host, Instant>) -> Vec<Host> {
+fn get_least_loaded_hosts(
+    hosts: Vec<Host>,
+    conn_map: HashMap<Host, i64>,
+    failed_hosts: HashMap<Host, Instant>,
+) -> Vec<Host> {
     let mut min_count = i64::MAX;
     let mut least_host: Vec<Host> = Vec::new();
     for host in hosts.iter() {
@@ -477,13 +500,10 @@ fn error_chain(err: &Error) -> String {
 /// `CONNECT_TIMEOUT`.
 fn control_connection_config(config: &Config) -> Config {
     let mut control_config = config.clone();
-    control_config.connect_timeout = Some(
-        config
-            .connect_timeout
-            .map_or(CONNECT_TIMEOUT, |timeout| {
-                cmp::min(timeout, CONNECT_TIMEOUT)
-            }),
-    );
+    control_config.connect_timeout =
+        Some(config.connect_timeout.map_or(CONNECT_TIMEOUT, |timeout| {
+            cmp::min(timeout, CONNECT_TIMEOUT)
+        }));
     control_config
 }
 
@@ -622,7 +642,10 @@ where
             let public_host_map = PUBLIC_HOST_MAP.lock().unwrap().clone();
             let public_host = public_host_map.get(&conn_host.clone());
             if public_host.is_none() {
-                info!("Public host not available for private host {:?}, adding this to failed host list and trying another server", conn_host.clone());
+                info!(
+                    "Public host not available for private host {:?}, adding this to failed host list and trying another server",
+                    conn_host.clone()
+                );
                 add_to_failed_host_list(host.cloned().unwrap());
                 index += 1;
                 continue;
@@ -663,7 +686,11 @@ where
                         return Ok(());
                     }
                     Err(e) => {
-                        info!("Control connection to {:?} established but metadata refresh failed: {}, adding this to failed host list and trying another server", hostname.clone(), error_chain(&e));
+                        info!(
+                            "Control connection to {:?} established but metadata refresh failed: {}, adding this to failed host list and trying another server",
+                            hostname.clone(),
+                            error_chain(&e)
+                        );
                         discovered_err = Some(e);
                         add_to_failed_host_list(host.cloned().unwrap());
                         index += 1;
@@ -671,7 +698,11 @@ where
                 }
             }
             Err(e) => {
-                info!("Failed to establish control connection to {:?}: {}, adding this to failed host list and trying another server", hostname.clone(), error_chain(&e));
+                info!(
+                    "Failed to establish control connection to {:?}: {}, adding this to failed host list and trying another server",
+                    hostname.clone(),
+                    error_chain(&e)
+                );
                 discovered_err = Some(e);
                 add_to_failed_host_list(host.cloned().unwrap());
                 index += 1;
@@ -735,8 +766,7 @@ where
     // `T::Stream: Send + 'static` on the public connect API and lets query
     // errors propagate to the caller instead of panicking via `unwrap()`.
     let rows = {
-        let query = client.query("select * from yb_servers()", &[]);
-        pin_mut!(query);
+        let mut query = pin!(client.query("select * from yb_servers()", &[]));
         time::timeout(
             QUERY_TIMEOUT,
             future::poll_fn(|cx| {
@@ -761,7 +791,10 @@ where
     // Close the control connection.
     drop(client);
     match time::timeout(CONTROL_CONN_CLOSE_TIMEOUT, connection).await {
-        Ok(Ok(())) => debug!("Control connection to {:?} closed cleanly", control_conn_host),
+        Ok(Ok(())) => debug!(
+            "Control connection to {:?} closed cleanly",
+            control_conn_host
+        ),
         Ok(Err(e)) => debug!(
             "Control connection to {:?} reported {} while closing",
             control_conn_host,
@@ -859,10 +892,14 @@ where
 
         if nodetype == "primary" {
             if placement_info_map_primary.contains_key(&placement_zone) {
-                let mut present_hosts = placement_info_map_primary.get(&placement_zone).unwrap().to_vec();
+                let mut present_hosts = placement_info_map_primary
+                    .get(&placement_zone)
+                    .unwrap()
+                    .to_vec();
                 if !present_hosts.contains(&host) {
                     present_hosts.push(host.clone());
-                    placement_info_map_primary.insert(placement_zone.clone(), present_hosts.to_vec());
+                    placement_info_map_primary
+                        .insert(placement_zone.clone(), present_hosts.to_vec());
                 }
             } else {
                 let mut host_vec: Vec<Host> = Vec::new();
@@ -877,7 +914,8 @@ where
                     .to_vec();
                 if !star_present_hosts.contains(&host) {
                     star_present_hosts.push(host.clone());
-                    placement_info_map_primary.insert(star_placement_zone.clone(), star_present_hosts.to_vec());
+                    placement_info_map_primary
+                        .insert(star_placement_zone.clone(), star_present_hosts.to_vec());
                 }
             } else {
                 let mut star_host_vec: Vec<Host> = Vec::new();
@@ -886,7 +924,8 @@ where
             }
         } else {
             if placement_info_map_rr.contains_key(&placement_zone) {
-                let mut present_hosts = placement_info_map_rr.get(&placement_zone).unwrap().to_vec();
+                let mut present_hosts =
+                    placement_info_map_rr.get(&placement_zone).unwrap().to_vec();
                 if !present_hosts.contains(&host) {
                     present_hosts.push(host.clone());
                     placement_info_map_rr.insert(placement_zone, present_hosts.to_vec());
@@ -926,7 +965,6 @@ fn make_connection_count_zero(host: Host) {
     conn_map.insert(host.clone(), 0);
     debug!("Resetting connection count for {:?} to zero", host.clone());
 }
-
 
 async fn connect_host<T>(
     host: Host,
