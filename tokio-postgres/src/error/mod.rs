@@ -380,28 +380,32 @@ impl fmt::Debug for Error {
 impl fmt::Display for Error {
     fn fmt(&self, fmt: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &self.0.kind {
-            Kind::Io => fmt.write_str("error communicating with the server"),
-            Kind::UnexpectedMessage => fmt.write_str("unexpected message from server"),
-            Kind::Tls => fmt.write_str("error performing TLS handshake"),
-            Kind::ToSql(idx) => write!(fmt, "error serializing parameter {idx}"),
-            Kind::FromSql(idx) => write!(fmt, "error deserializing column {idx}"),
-            Kind::Column(column) => write!(fmt, "invalid column `{column}`"),
-            Kind::ColumnCount => write!(fmt, "query returned an unexpected number of columns"),
+            Kind::Io => fmt.write_str("error communicating with the server")?,
+            Kind::UnexpectedMessage => fmt.write_str("unexpected message from server")?,
+            Kind::Tls => fmt.write_str("error performing TLS handshake")?,
+            Kind::ToSql(idx) => write!(fmt, "error serializing parameter {idx}")?,
+            Kind::FromSql(idx) => write!(fmt, "error deserializing column {idx}")?,
+            Kind::Column(column) => write!(fmt, "invalid column `{column}`")?,
+            Kind::ColumnCount => write!(fmt, "query returned an unexpected number of columns")?,
             Kind::Parameters(real, expected) => {
-                write!(fmt, "expected {expected} parameters but got {real}")
+                write!(fmt, "expected {expected} parameters but got {real}")?
             }
-            Kind::Closed => fmt.write_str("connection closed"),
-            Kind::Db => fmt.write_str("db error"),
-            Kind::Parse => fmt.write_str("error parsing response from server"),
-            Kind::Encode => fmt.write_str("error encoding message to server"),
-            Kind::Authentication => fmt.write_str("authentication error"),
-            Kind::ConfigParse => fmt.write_str("invalid connection string"),
-            Kind::Config => fmt.write_str("invalid configuration"),
-            Kind::RowCount => fmt.write_str("query returned an unexpected number of rows"),
+            Kind::Closed => fmt.write_str("connection closed")?,
+            Kind::Db => fmt.write_str("db error")?,
+            Kind::Parse => fmt.write_str("error parsing response from server")?,
+            Kind::Encode => fmt.write_str("error encoding message to server")?,
+            Kind::Authentication => fmt.write_str("authentication error")?,
+            Kind::ConfigParse => fmt.write_str("invalid connection string")?,
+            Kind::Config => fmt.write_str("invalid configuration")?,
+            Kind::RowCount => fmt.write_str("query returned an unexpected number of rows")?,
             #[cfg(feature = "runtime")]
-            Kind::Connect => fmt.write_str("error connecting to server"),
-            Kind::Timeout => fmt.write_str("timeout waiting for server"),
+            Kind::Connect => fmt.write_str("error connecting to server")?,
+            Kind::Timeout => fmt.write_str("timeout waiting for server")?,
+        };
+        if let Some(ref cause) = self.0.cause {
+            write!(fmt, ": {cause}")?;
         }
+        Ok(())
     }
 }
 
@@ -517,5 +521,44 @@ impl Error {
     #[doc(hidden)]
     pub fn __private_api_timeout() -> Error {
         Error::new(Kind::Timeout, None)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Error;
+
+    // Applications and the YugabyteDB driver examples match on the full
+    // message, so Display must keep appending the cause.
+    #[cfg(feature = "runtime")]
+    #[test]
+    fn connect_error_display_includes_cause() {
+        let err = Error::connect(std::io::Error::new(
+            std::io::ErrorKind::ConnectionRefused,
+            "no preferred server available, fallback-to-topology-keys-only is set to true",
+        ));
+        assert_eq!(
+            err.to_string(),
+            "error connecting to server: no preferred server available, fallback-to-topology-keys-only is set to true"
+        );
+    }
+
+    #[test]
+    fn config_parse_error_display_includes_cause() {
+        let err = "postgresql://127.0.0.1:5434/yugabyte?load_balance=true&topology_keys=cloud1.datacenter1.rack1:a"
+            .parse::<crate::Config>()
+            .unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "invalid connection string: invalid value for option `topology_keys`"
+        );
+    }
+
+    #[test]
+    fn display_without_cause_is_unchanged() {
+        assert_eq!(
+            Error::row_count().to_string(),
+            "query returned an unexpected number of rows"
+        );
     }
 }
