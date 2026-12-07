@@ -1394,6 +1394,22 @@ mod tests {
 
     use crate::{Config, config::Host};
 
+    // driver-examples' ybsql_load_balance compares these strings exactly.
+    #[test]
+    fn invalid_topology_keys_error_message() {
+        for url in [
+            "postgresql://127.0.0.1:5434/yugabyte?load_balance=true&topology_keys=cloud1.datacenter2.rack3:1,cloud1.datacenter1.rack1:a",
+            "postgresql://127.0.0.1:5434/yugabyte?load_balance=true&topology_keys=cloud1.datacenter2.rack3:,cloud1.datacenter1.rack3:1",
+        ] {
+            let err = url.parse::<Config>().unwrap_err();
+            assert_eq!(
+                err.to_string(),
+                "invalid connection string: invalid value for option `topology_keys`",
+                "{url}"
+            );
+        }
+    }
+
     #[test]
     fn test_simple_parsing() {
         let s = "user=pass_user dbname=postgres host=host1,host2 hostaddr=127.0.0.1,127.0.0.2 port=26257";
