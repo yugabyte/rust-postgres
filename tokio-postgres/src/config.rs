@@ -2,6 +2,7 @@
 
 #[cfg(feature = "runtime")]
 use crate::connect::connect;
+#[cfg(feature = "runtime")]
 use crate::connect::yb_connect;
 use crate::connect_raw::connect_raw;
 #[cfg(not(target_arch = "wasm32"))]

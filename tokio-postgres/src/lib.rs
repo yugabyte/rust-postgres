@@ -118,8 +118,11 @@
 //! | `with-time-0_3` | Enable support for the 0.3 version of the `time` crate. | [time](https://crates.io/crates/time/0.3.0) 0.3 | no |
 #![warn(rust_2018_idioms, clippy::all, missing_docs)]
 
+#[cfg(feature = "runtime")]
 use config::Host;
+#[cfg(feature = "runtime")]
 use connect::decrease_connection_count;
+#[cfg(feature = "runtime")]
 use log::info;
 
 pub use crate::cancel_token::CancelToken;
@@ -202,8 +205,13 @@ where
     config.connect(tls).await
 }
 
-///close connection to server
+/// Releases the load-balancing connection count held by `client` for its host.
+///
+/// Without the `runtime` feature there is no smart-driver connect path, so this
+/// is a no-op.
+#[cfg_attr(not(feature = "runtime"), allow(unused_variables))]
 pub fn close(client: &Client) {
+    #[cfg(feature = "runtime")]
     if let Some(socket_config) = client.get_socket_config() {
         if let Some(hostname) = socket_config.hostname {
             info!(
