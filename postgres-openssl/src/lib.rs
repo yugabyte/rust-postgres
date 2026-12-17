@@ -5,7 +5,7 @@
 //! ```no_run
 //! use openssl::ssl::{SslConnector, SslMethod};
 //! # #[cfg(feature = "runtime")]
-//! use postgres_openssl::MakeTlsConnector;
+//! use yb_postgres_openssl::MakeTlsConnector;
 //!
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
 //! # #[cfg(feature = "runtime")] {
@@ -27,7 +27,7 @@
 //! ```no_run
 //! use openssl::ssl::{SslConnector, SslMethod};
 //! # #[cfg(feature = "runtime")]
-//! use postgres_openssl::MakeTlsConnector;
+//! use yb_postgres_openssl::MakeTlsConnector;
 //!
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
 //! # #[cfg(feature = "runtime")] {
