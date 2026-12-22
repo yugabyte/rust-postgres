@@ -223,10 +223,7 @@ pub fn close(client: &Client) {
     #[cfg(feature = "runtime")]
     if let Some(socket_config) = client.get_socket_config() {
         if let Some(hostname) = socket_config.hostname {
-            info!(
-                "Closing one connection to {}",
-                hostname
-            );
+            info!("Closing one connection to {}", hostname);
             decrease_connection_count(Host::Tcp(hostname));
         }
     }
