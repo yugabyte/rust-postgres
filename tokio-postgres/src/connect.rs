@@ -490,7 +490,11 @@ fn error_chain(err: &Error) -> String {
     let mut message = err.to_string();
     let mut source = err.source();
     while let Some(cause) = source {
-        message.push_str(&format!(": {}", cause));
+        // Some kinds (e.g. connect errors) already print their cause in Display.
+        let cause_message = cause.to_string();
+        if !message.ends_with(&cause_message) {
+            message.push_str(&format!(": {}", cause_message));
+        }
         source = cause.source();
     }
     message

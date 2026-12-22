@@ -409,7 +409,15 @@ impl fmt::Display for Error {
             },
             Kind::RowCount => fmt.write_str("query returned an unexpected number of rows"),
             #[cfg(feature = "runtime")]
-            Kind::Connect => fmt.write_str("error connecting to server"),
+            // Prints its cause, as before upstream c5d3442e: the smart driver reports why
+            // it refused to connect (e.g. "no preferred server available,
+            // fallback-to-topology-keys-only is set to true") only through the cause,
+            // and applications match on it. The cause stays the `source` too, so callers
+            // can still downcast it to the underlying `io::Error`.
+            Kind::Connect => match &self.0.cause {
+                Some(cause) => write!(fmt, "error connecting to server: {cause}"),
+                None => fmt.write_str("error connecting to server"),
+            },
             Kind::Timeout => fmt.write_str("timeout waiting for server"),
         }
     }
@@ -530,5 +538,32 @@ impl Error {
     #[doc(hidden)]
     pub fn __private_api_timeout() -> Error {
         Error::new(Kind::Timeout, None)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[cfg(feature = "runtime")]
+    #[test]
+    fn connect_error_display_keeps_cause() {
+        use super::*;
+
+        // driver-examples ybsql_load_balance matches this exact string.
+        let err = Error::connect(io::Error::new(
+            io::ErrorKind::ConnectionRefused,
+            "no preferred server available, fallback-to-topology-keys-only is set to true",
+        ));
+        assert_eq!(
+            err.to_string(),
+            "error connecting to server: no preferred server available, \
+             fallback-to-topology-keys-only is set to true"
+        );
+        let source = err
+            .source()
+            .expect("connect error keeps its io::Error source");
+        assert_eq!(
+            source.downcast_ref::<io::Error>().unwrap().kind(),
+            io::ErrorKind::ConnectionRefused
+        );
     }
 }
