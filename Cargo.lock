@@ -2489,7 +2489,7 @@ dependencies = [
 
 [[package]]
 name = "yb-postgres"
-version = "0.19.14-yb-1-beta.1"
+version = "0.19.14+yb.1"
 dependencies = [
  "bytes",
  "criterion",
@@ -2502,7 +2502,7 @@ dependencies = [
 
 [[package]]
 name = "yb-postgres-native-tls"
-version = "0.5.3-yb-1-beta.1"
+version = "0.5.3+yb.1"
 dependencies = [
  "futures-util",
  "native-tls",
@@ -2514,7 +2514,7 @@ dependencies = [
 
 [[package]]
 name = "yb-postgres-openssl"
-version = "0.5.3-yb-1-beta.1"
+version = "0.5.3+yb.1"
 dependencies = [
  "futures-util",
  "openssl",
@@ -2526,7 +2526,7 @@ dependencies = [
 
 [[package]]
 name = "yb-tokio-postgres"
-version = "0.7.19-yb-1-beta.1"
+version = "0.7.19+yb.1"
 dependencies = [
  "async-trait",
  "bit-vec 0.6.3",
