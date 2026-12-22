@@ -4,18 +4,20 @@ use crate::connect_raw::connect_raw;
 use crate::connect_socket::connect_socket;
 use crate::tls::MakeTlsConnect;
 use crate::{Client, Config, Connection, Error, SimpleQueryMessage, Socket};
-use futures_util::{future, pin_mut, Future, FutureExt, Stream};
+use futures_util::{FutureExt, Stream};
 use lazy_static::lazy_static;
 use log::{debug, info, warn};
 use rand::seq::SliceRandom;
-use rand::Rng;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::future::{self, Future};
+use std::pin::pin;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::Poll;
 use std::time::{Duration, Instant};
 use std::{cmp, io};
 use tokio::io::{AsyncRead, AsyncWrite};
+#[cfg(not(all(target_os = "wasi", target_env = "p2")))]
 use tokio::net;
 use tokio::sync::Mutex as TokioMutex;
 use tokio::time;
@@ -139,7 +141,7 @@ where
 
     let mut indices = (0..num_hosts).collect::<Vec<_>>();
     if config.load_balance_hosts == LoadBalanceHosts::Random {
-        indices.shuffle(&mut rand::thread_rng());
+        indices.shuffle(&mut rand::rng());
     }
 
     let mut error = None;
@@ -938,13 +940,20 @@ where
 {
     match host {
         Host::Tcp(host) => {
+            // tokio's `lookup_host` runs on the blocking thread pool, which wasip2 does not
+            // have; the standard library resolves through `wasi:sockets/ip-name-lookup` instead.
+            #[cfg(all(target_os = "wasi", target_env = "p2"))]
+            let mut addrs = std::net::ToSocketAddrs::to_socket_addrs(&(&*host, port))
+                .map_err(Error::connect)?
+                .collect::<Vec<_>>();
+            #[cfg(not(all(target_os = "wasi", target_env = "p2")))]
             let mut addrs = net::lookup_host((&*host, port))
                 .await
                 .map_err(Error::connect)?
                 .collect::<Vec<_>>();
 
             if config.load_balance_hosts == LoadBalanceHosts::Random {
-                addrs.shuffle(&mut rand::thread_rng());
+                addrs.shuffle(&mut rand::rng());
             }
 
             let mut last_err = None;
@@ -1003,19 +1012,19 @@ where
     let has_hostname = hostname.is_some();
     let (mut client, mut connection) = connect_raw(socket, tls, has_hostname, config).await?;
 
-    if let TargetSessionAttrs::ReadWrite = config.target_session_attrs {
-        let rows = client.simple_query_raw("SHOW transaction_read_only");
-        pin_mut!(rows);
+    if config.target_session_attrs != TargetSessionAttrs::Any {
+        let mut rows = pin!(client.simple_query_raw("SHOW transaction_read_only"));
 
-        let rows = future::poll_fn(|cx| {
-            if connection.poll_unpin(cx)?.is_ready() {
-                return Poll::Ready(Err(Error::closed()));
-            }
+        let mut rows = pin!(
+            future::poll_fn(|cx| {
+                if connection.poll_unpin(cx)?.is_ready() {
+                    return Poll::Ready(Err(Error::closed()));
+                }
 
-            rows.as_mut().poll(cx)
-        })
-        .await?;
-        pin_mut!(rows);
+                rows.as_mut().poll(cx)
+            })
+            .await?
+        );
 
         loop {
             let next = future::poll_fn(|cx| {
@@ -1028,10 +1037,20 @@ where
 
             match next.await.transpose()? {
                 Some(SimpleQueryMessage::Row(row)) => {
-                    if row.try_get(0)? == Some("on") {
+                    let read_only_result = row.try_get(0)?;
+                    if read_only_result == Some("on")
+                        && config.target_session_attrs == TargetSessionAttrs::ReadWrite
+                    {
                         return Err(Error::connect(io::Error::new(
                             io::ErrorKind::PermissionDenied,
                             "database does not allow writes",
+                        )));
+                    } else if read_only_result == Some("off")
+                        && config.target_session_attrs == TargetSessionAttrs::ReadOnly
+                    {
+                        return Err(Error::connect(io::Error::new(
+                            io::ErrorKind::PermissionDenied,
+                            "database is not read only",
                         )));
                     } else {
                         break;

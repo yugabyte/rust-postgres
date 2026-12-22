@@ -1,8 +1,6 @@
 use postgres_types::to_sql_checked;
 use std::collections::HashMap;
 use std::error::Error;
-use std::f32;
-use std::f64;
 use std::fmt;
 use std::net::IpAddr;
 use std::result;
@@ -15,6 +13,12 @@ use bytes::BytesMut;
 
 #[cfg(feature = "with-bit-vec-0_6")]
 mod bit_vec_06;
+#[cfg(feature = "with-bit-vec-0_7")]
+mod bit_vec_07;
+#[cfg(feature = "with-bit-vec-0_8")]
+mod bit_vec_08;
+#[cfg(feature = "with-bit-vec-0_9")]
+mod bit_vec_09;
 #[cfg(feature = "with-chrono-0_4")]
 mod chrono_04;
 #[cfg(feature = "with-eui48-1")]
@@ -23,6 +27,12 @@ mod eui48_1;
 mod geo_types_06;
 #[cfg(feature = "with-geo-types-0_7")]
 mod geo_types_07;
+#[cfg(feature = "with-jiff-0_1")]
+mod jiff_01;
+#[cfg(feature = "with-jiff-0_2")]
+mod jiff_02;
+#[cfg(feature = "with-jiff-1")]
+mod jiff_1;
 #[cfg(feature = "with-serde_json-1")]
 mod serde_json_1;
 #[cfg(feature = "with-smol_str-01")]
@@ -38,21 +48,21 @@ mod uuid_1;
 
 async fn test_type<T, S>(sql_type: &str, checks: &[(T, S)])
 where
-    T: PartialEq + for<'a> FromSqlOwned + ToSql + Sync,
+    T: PartialEq + FromSqlOwned + ToSql + Sync,
     S: fmt::Display,
 {
     let client = connect("user=postgres").await;
 
     for (val, repr) in checks {
         let rows = client
-            .query(&*format!("SELECT {}::{}", repr, sql_type), &[])
+            .query(&*format!("SELECT {repr}::{sql_type}"), &[])
             .await
             .unwrap();
         let result = rows[0].get(0);
         assert_eq!(val, &result);
 
         let rows = client
-            .query(&*format!("SELECT $1::{}", sql_type), &[&val])
+            .query(&*format!("SELECT $1::{sql_type}"), &[&val])
             .await
             .unwrap();
         let result = rows[0].get(0);
@@ -387,7 +397,7 @@ where
     let client = connect("user=postgres").await;
 
     let stmt = client
-        .prepare(&format!("SELECT 'NaN'::{}", sql_type))
+        .prepare(&format!("SELECT 'NaN'::{sql_type}"))
         .await
         .unwrap();
     let rows = client.query(&stmt, &[]).await.unwrap();
@@ -507,7 +517,7 @@ async fn domain() {
         to_sql_checked!();
     }
 
-    impl<'a> FromSql<'a> for SessionId {
+    impl FromSql<'_> for SessionId {
         fn from_sql(ty: &Type, raw: &[u8]) -> result::Result<Self, Box<dyn Error + Sync + Send>> {
             Vec::<u8>::from_sql(ty, raw).map(SessionId)
         }
@@ -595,6 +605,50 @@ async fn enum_() {
         }
         _ => panic!("bad type"),
     }
+}
+
+#[tokio::test]
+async fn type_lookup_ignores_operators_ahead_of_pg_catalog() {
+    let client = connect("user=postgres").await;
+
+    // Operators that match nothing, in a schema the search path puts before pg_catalog, where an
+    // unqualified `=` or `>` in the type lookup queries would resolve to them.
+    client
+        .batch_execute(
+            "CREATE SCHEMA IF NOT EXISTS typeinfo_shadow;
+             CREATE OR REPLACE FUNCTION typeinfo_shadow.never(oid, oid) RETURNS bool LANGUAGE sql IMMUTABLE AS 'SELECT false';
+             CREATE OR REPLACE FUNCTION typeinfo_shadow.never(int2, int4) RETURNS bool LANGUAGE sql IMMUTABLE AS 'SELECT false';
+             DROP OPERATOR IF EXISTS typeinfo_shadow.= (oid, oid);
+             DROP OPERATOR IF EXISTS typeinfo_shadow.> (int2, int4);
+             CREATE OPERATOR typeinfo_shadow.= (LEFTARG = oid, RIGHTARG = oid, FUNCTION = typeinfo_shadow.never);
+             CREATE OPERATOR typeinfo_shadow.> (LEFTARG = int2, RIGHTARG = int4, FUNCTION = typeinfo_shadow.never);
+             SET search_path = typeinfo_shadow, pg_catalog;
+             CREATE TYPE pg_temp.shadowed_mood AS ENUM ('sad', 'ok');
+             CREATE TYPE pg_temp.shadowed_pair AS (a int4, b text);",
+        )
+        .await
+        .unwrap();
+
+    let stmt = client
+        .prepare("SELECT $1::pg_temp.shadowed_mood, $2::pg_temp.shadowed_pair")
+        .await
+        .unwrap();
+    match *stmt.params()[0].kind() {
+        Kind::Enum(ref variants) => assert_eq!(variants, &["sad".to_owned(), "ok".to_owned()]),
+        _ => panic!("bad type"),
+    }
+    match *stmt.params()[1].kind() {
+        Kind::Composite(ref fields) => {
+            let names: Vec<&str> = fields.iter().map(|f| f.name()).collect();
+            assert_eq!(names, ["a", "b"]);
+        }
+        _ => panic!("bad type"),
+    }
+
+    client
+        .batch_execute("RESET search_path; DROP SCHEMA typeinfo_shadow CASCADE")
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
