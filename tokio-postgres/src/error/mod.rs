@@ -395,8 +395,18 @@ impl fmt::Display for Error {
             Kind::Parse => fmt.write_str("error parsing response from server"),
             Kind::Encode => fmt.write_str("error encoding message to server"),
             Kind::Authentication => fmt.write_str("authentication error"),
-            Kind::ConfigParse => fmt.write_str("invalid connection string"),
-            Kind::Config => fmt.write_str("invalid configuration"),
+            // These two print their cause (and so do not report it as `source`):
+            // the cause names the offending connection property, including the
+            // YugabyteDB load-balancing ones (`load_balance`, `topology_keys`,
+            // `fallback_to_topology_keys_only`, ...), and applications match on it.
+            Kind::ConfigParse => match &self.0.cause {
+                Some(cause) => write!(fmt, "invalid connection string: {cause}"),
+                None => fmt.write_str("invalid connection string"),
+            },
+            Kind::Config => match &self.0.cause {
+                Some(cause) => write!(fmt, "invalid configuration: {cause}"),
+                None => fmt.write_str("invalid configuration"),
+            },
             Kind::RowCount => fmt.write_str("query returned an unexpected number of rows"),
             #[cfg(feature = "runtime")]
             Kind::Connect => fmt.write_str("error connecting to server"),
@@ -407,7 +417,10 @@ impl fmt::Display for Error {
 
 impl error::Error for Error {
     fn source(&self) -> Option<&(dyn error::Error + 'static)> {
-        self.0.cause.as_ref().map(|e| &**e as _)
+        match self.0.kind {
+            Kind::ConfigParse | Kind::Config => None,
+            _ => self.0.cause.as_ref().map(|e| &**e as _),
+        }
     }
 }
 

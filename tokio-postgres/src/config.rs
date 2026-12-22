@@ -1425,4 +1425,32 @@ mod tests {
         let s = "user=pass_user dbname=postgres host=host1 hostaddr=127.0.0 port=26257";
         s.parse::<Config>().err().unwrap();
     }
+
+    #[test]
+    fn test_invalid_load_balance_option_names_the_option() {
+        use std::error::Error as _;
+
+        for (url, option) in [
+            (
+                "postgresql://yugabyte@127.0.0.1:5433/yugabyte?load_balance=true&fallback_to_topology_keys_only=maybe",
+                "fallback_to_topology_keys_only",
+            ),
+            (
+                "postgresql://yugabyte@127.0.0.1:5433/yugabyte?load_balance=true&topology_keys=cloud1.dc1",
+                "topology_keys",
+            ),
+            (
+                "postgresql://yugabyte@127.0.0.1:5433/yugabyte?load_balance=sometimes",
+                "load_balance",
+            ),
+        ] {
+            let err = url.parse::<Config>().err().unwrap();
+            assert_eq!(
+                err.to_string(),
+                format!("invalid connection string: invalid value for option `{option}`"),
+            );
+            // The cause is in the message, so it is not repeated as the source.
+            assert!(err.source().is_none());
+        }
+    }
 }
