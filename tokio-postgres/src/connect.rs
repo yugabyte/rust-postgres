@@ -425,7 +425,7 @@ fn get_least_loaded_server(config: &Config) -> Result<Host, Error> {
             "Following hosts have the least number of connections: {:?}, chosing one randomly",
             least_host
         );
-        let num = rand::thread_rng().gen_range(0..least_host.len());
+        let num = rand::random_range(0..least_host.len());
         Ok(least_host.get(num).cloned().expect("least loaded host value is None"))
     } else {
         Err(Error::connect(io::Error::new(
@@ -735,8 +735,7 @@ where
     // `T::Stream: Send + 'static` on the public connect API and lets query
     // errors propagate to the caller instead of panicking via `unwrap()`.
     let rows = {
-        let query = client.query("select * from yb_servers()", &[]);
-        pin_mut!(query);
+        let mut query = pin!(client.query("select * from yb_servers()", &[]));
         time::timeout(
             QUERY_TIMEOUT,
             future::poll_fn(|cx| {
