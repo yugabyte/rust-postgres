@@ -107,14 +107,15 @@ impl DbError {
         let mut routine = None;
 
         while let Some(field) = fields.next()? {
+            let value = String::from_utf8_lossy(field.value_bytes());
             match field.type_() {
-                b'S' => severity = Some(field.value().to_owned()),
-                b'C' => code = Some(SqlState::from_code(field.value())),
-                b'M' => message = Some(field.value().to_owned()),
-                b'D' => detail = Some(field.value().to_owned()),
-                b'H' => hint = Some(field.value().to_owned()),
+                b'S' => severity = Some(value.into_owned()),
+                b'C' => code = Some(SqlState::from_code(&value)),
+                b'M' => message = Some(value.into_owned()),
+                b'D' => detail = Some(value.into_owned()),
+                b'H' => hint = Some(value.into_owned()),
                 b'P' => {
-                    normal_position = Some(field.value().parse::<u32>().map_err(|_| {
+                    normal_position = Some(value.parse::<u32>().map_err(|_| {
                         io::Error::new(
                             io::ErrorKind::InvalidInput,
                             "`P` field did not contain an integer",
@@ -122,32 +123,32 @@ impl DbError {
                     })?);
                 }
                 b'p' => {
-                    internal_position = Some(field.value().parse::<u32>().map_err(|_| {
+                    internal_position = Some(value.parse::<u32>().map_err(|_| {
                         io::Error::new(
                             io::ErrorKind::InvalidInput,
                             "`p` field did not contain an integer",
                         )
                     })?);
                 }
-                b'q' => internal_query = Some(field.value().to_owned()),
-                b'W' => where_ = Some(field.value().to_owned()),
-                b's' => schema = Some(field.value().to_owned()),
-                b't' => table = Some(field.value().to_owned()),
-                b'c' => column = Some(field.value().to_owned()),
-                b'd' => datatype = Some(field.value().to_owned()),
-                b'n' => constraint = Some(field.value().to_owned()),
-                b'F' => file = Some(field.value().to_owned()),
+                b'q' => internal_query = Some(value.into_owned()),
+                b'W' => where_ = Some(value.into_owned()),
+                b's' => schema = Some(value.into_owned()),
+                b't' => table = Some(value.into_owned()),
+                b'c' => column = Some(value.into_owned()),
+                b'd' => datatype = Some(value.into_owned()),
+                b'n' => constraint = Some(value.into_owned()),
+                b'F' => file = Some(value.into_owned()),
                 b'L' => {
-                    line = Some(field.value().parse::<u32>().map_err(|_| {
+                    line = Some(value.parse::<u32>().map_err(|_| {
                         io::Error::new(
                             io::ErrorKind::InvalidInput,
                             "`L` field did not contain an integer",
                         )
                     })?);
                 }
-                b'R' => routine = Some(field.value().to_owned()),
+                b'R' => routine = Some(value.into_owned()),
                 b'V' => {
-                    parsed_severity = Some(Severity::from_str(field.value()).ok_or_else(|| {
+                    parsed_severity = Some(Severity::from_str(&value).ok_or_else(|| {
                         io::Error::new(
                             io::ErrorKind::InvalidInput,
                             "`V` field contained an invalid value",
@@ -311,10 +312,10 @@ impl fmt::Display for DbError {
     fn fmt(&self, fmt: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(fmt, "{}: {}", self.severity, self.message)?;
         if let Some(detail) = &self.detail {
-            write!(fmt, "\nDETAIL: {}", detail)?;
+            write!(fmt, "\nDETAIL: {detail}")?;
         }
         if let Some(hint) = &self.hint {
-            write!(fmt, "\nHINT: {}", hint)?;
+            write!(fmt, "\nHINT: {hint}")?;
         }
         Ok(())
     }
@@ -344,6 +345,7 @@ enum Kind {
     ToSql(usize),
     FromSql(usize),
     Column(String),
+    ColumnCount,
     Parameters(usize, usize),
     Closed,
     Db,
@@ -378,37 +380,55 @@ impl fmt::Debug for Error {
 impl fmt::Display for Error {
     fn fmt(&self, fmt: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &self.0.kind {
-            Kind::Io => fmt.write_str("error communicating with the server")?,
-            Kind::UnexpectedMessage => fmt.write_str("unexpected message from server")?,
-            Kind::Tls => fmt.write_str("error performing TLS handshake")?,
-            Kind::ToSql(idx) => write!(fmt, "error serializing parameter {}", idx)?,
-            Kind::FromSql(idx) => write!(fmt, "error deserializing column {}", idx)?,
-            Kind::Column(column) => write!(fmt, "invalid column `{}`", column)?,
+            Kind::Io => fmt.write_str("error communicating with the server"),
+            Kind::UnexpectedMessage => fmt.write_str("unexpected message from server"),
+            Kind::Tls => fmt.write_str("error performing TLS handshake"),
+            Kind::ToSql(idx) => write!(fmt, "error serializing parameter {idx}"),
+            Kind::FromSql(idx) => write!(fmt, "error deserializing column {idx}"),
+            Kind::Column(column) => write!(fmt, "invalid column `{column}`"),
+            Kind::ColumnCount => write!(fmt, "query returned an unexpected number of columns"),
             Kind::Parameters(real, expected) => {
-                write!(fmt, "expected {expected} parameters but got {real}")?
+                write!(fmt, "expected {expected} parameters but got {real}")
             }
-            Kind::Closed => fmt.write_str("connection closed")?,
-            Kind::Db => fmt.write_str("db error")?,
-            Kind::Parse => fmt.write_str("error parsing response from server")?,
-            Kind::Encode => fmt.write_str("error encoding message to server")?,
-            Kind::Authentication => fmt.write_str("authentication error")?,
-            Kind::ConfigParse => fmt.write_str("invalid connection string")?,
-            Kind::Config => fmt.write_str("invalid configuration")?,
-            Kind::RowCount => fmt.write_str("query returned an unexpected number of rows")?,
+            Kind::Closed => fmt.write_str("connection closed"),
+            Kind::Db => fmt.write_str("db error"),
+            Kind::Parse => fmt.write_str("error parsing response from server"),
+            Kind::Encode => fmt.write_str("error encoding message to server"),
+            Kind::Authentication => fmt.write_str("authentication error"),
+            // These two print their cause (and so do not report it as `source`):
+            // the cause names the offending connection property, including the
+            // YugabyteDB load-balancing ones (`load_balance`, `topology_keys`,
+            // `fallback_to_topology_keys_only`, ...), and applications match on it.
+            Kind::ConfigParse => match &self.0.cause {
+                Some(cause) => write!(fmt, "invalid connection string: {cause}"),
+                None => fmt.write_str("invalid connection string"),
+            },
+            Kind::Config => match &self.0.cause {
+                Some(cause) => write!(fmt, "invalid configuration: {cause}"),
+                None => fmt.write_str("invalid configuration"),
+            },
+            Kind::RowCount => fmt.write_str("query returned an unexpected number of rows"),
             #[cfg(feature = "runtime")]
-            Kind::Connect => fmt.write_str("error connecting to server")?,
-            Kind::Timeout => fmt.write_str("timeout waiting for server")?,
-        };
-        if let Some(ref cause) = self.0.cause {
-            write!(fmt, ": {}", cause)?;
+            // Prints its cause, as before upstream c5d3442e: the smart driver reports why
+            // it refused to connect (e.g. "no preferred server available,
+            // fallback-to-topology-keys-only is set to true") only through the cause,
+            // and applications match on it. The cause stays the `source` too, so callers
+            // can still downcast it to the underlying `io::Error`.
+            Kind::Connect => match &self.0.cause {
+                Some(cause) => write!(fmt, "error connecting to server: {cause}"),
+                None => fmt.write_str("error connecting to server"),
+            },
+            Kind::Timeout => fmt.write_str("timeout waiting for server"),
         }
-        Ok(())
     }
 }
 
 impl error::Error for Error {
     fn source(&self) -> Option<&(dyn error::Error + 'static)> {
-        self.0.cause.as_ref().map(|e| &**e as _)
+        match self.0.kind {
+            Kind::ConfigParse | Kind::Config => None,
+            _ => self.0.cause.as_ref().map(|e| &**e as _),
+        }
     }
 }
 
@@ -478,6 +498,10 @@ impl Error {
         Error::new(Kind::Column(column), None)
     }
 
+    pub(crate) fn column_count() -> Error {
+        Error::new(Kind::ColumnCount, None)
+    }
+
     pub(crate) fn parameters(real: usize, expected: usize) -> Error {
         Error::new(Kind::Parameters(real, expected), None)
     }
@@ -514,5 +538,32 @@ impl Error {
     #[doc(hidden)]
     pub fn __private_api_timeout() -> Error {
         Error::new(Kind::Timeout, None)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[cfg(feature = "runtime")]
+    #[test]
+    fn connect_error_display_keeps_cause() {
+        use super::*;
+
+        // driver-examples ybsql_load_balance matches this exact string.
+        let err = Error::connect(io::Error::new(
+            io::ErrorKind::ConnectionRefused,
+            "no preferred server available, fallback-to-topology-keys-only is set to true",
+        ));
+        assert_eq!(
+            err.to_string(),
+            "error connecting to server: no preferred server available, \
+             fallback-to-topology-keys-only is set to true"
+        );
+        let source = err
+            .source()
+            .expect("connect error keeps its io::Error source");
+        assert_eq!(
+            source.downcast_ref::<io::Error>().unwrap().kind(),
+            io::ErrorKind::ConnectionRefused
+        );
     }
 }
