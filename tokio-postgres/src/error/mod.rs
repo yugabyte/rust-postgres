@@ -554,6 +554,9 @@ mod tests {
     #[test]
     fn config_error_display_includes_cause() {
         let err = Error::config("invalid number of ports".into());
-        assert_eq!(err.to_string(), "invalid configuration: invalid number of ports");
+        assert_eq!(
+            err.to_string(),
+            "invalid configuration: invalid number of ports"
+        );
     }
 }
