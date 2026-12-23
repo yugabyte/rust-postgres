@@ -701,15 +701,15 @@ impl Config {
 
     ///Check if the given load_balnce value if one of the allowed values.
     pub fn is_lb_valid(&self, lb: &str) -> bool {
-        match lb.to_lowercase().as_str(){
+        match lb.to_lowercase().as_str() {
             "only-rr" => true,
-            "only-primary"=> true,
-            "prefer-primary"=> true,
-            "prefer-rr"=> true,
-            "any"=> true,
-            "true"=> true,
-            "false"=> true,
-            _=>false,
+            "only-primary" => true,
+            "prefer-primary" => true,
+            "prefer-rr" => true,
+            "any" => true,
+            "true" => true,
+            "false" => true,
+            _ => false,
         }
     }
 
