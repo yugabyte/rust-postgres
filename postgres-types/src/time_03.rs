@@ -1,8 +1,7 @@
 use bytes::BytesMut;
 use postgres_protocol::types;
-use std::convert::TryFrom;
 use std::error::Error;
-use time_03::{Date, Duration, OffsetDateTime, PrimitiveDateTime, Time, UtcOffset};
+use time_03::{Date, Duration, OffsetDateTime, PrimitiveDateTime, Time, UtcDateTime, UtcOffset};
 
 use crate::{FromSql, IsNull, ToSql, Type};
 
@@ -13,7 +12,9 @@ fn base() -> PrimitiveDateTime {
 impl<'a> FromSql<'a> for PrimitiveDateTime {
     fn from_sql(_: &Type, raw: &[u8]) -> Result<PrimitiveDateTime, Box<dyn Error + Sync + Send>> {
         let t = types::timestamp_from_sql(raw)?;
-        Ok(base() + Duration::microseconds(t))
+        Ok(base()
+            .checked_add(Duration::microseconds(t))
+            .ok_or("value too large to decode")?)
     }
 
     accepts!(TIMESTAMP);
@@ -59,10 +60,35 @@ impl ToSql for OffsetDateTime {
     to_sql_checked!();
 }
 
+impl<'a> FromSql<'a> for UtcDateTime {
+    fn from_sql(type_: &Type, raw: &[u8]) -> Result<UtcDateTime, Box<dyn Error + Sync + Send>> {
+        let primitive = PrimitiveDateTime::from_sql(type_, raw)?;
+        Ok(UtcDateTime::new(primitive.date(), primitive.time()))
+    }
+
+    accepts!(TIMESTAMPTZ);
+}
+
+impl ToSql for UtcDateTime {
+    fn to_sql(
+        &self,
+        type_: &Type,
+        w: &mut BytesMut,
+    ) -> Result<IsNull, Box<dyn Error + Sync + Send>> {
+        PrimitiveDateTime::new(self.date(), self.time()).to_sql(type_, w)
+    }
+
+    accepts!(TIMESTAMPTZ);
+    to_sql_checked!();
+}
+
 impl<'a> FromSql<'a> for Date {
     fn from_sql(_: &Type, raw: &[u8]) -> Result<Date, Box<dyn Error + Sync + Send>> {
         let jd = types::date_from_sql(raw)?;
-        Ok(base().date() + Duration::days(i64::from(jd)))
+        Ok(base()
+            .date()
+            .checked_add(Duration::days(i64::from(jd)))
+            .ok_or("value too large to decode")?)
     }
 
     accepts!(DATE);
@@ -71,11 +97,9 @@ impl<'a> FromSql<'a> for Date {
 impl ToSql for Date {
     fn to_sql(&self, _: &Type, w: &mut BytesMut) -> Result<IsNull, Box<dyn Error + Sync + Send>> {
         let jd = (*self - base().date()).whole_days();
-        if jd > i64::from(i32::max_value()) || jd < i64::from(i32::min_value()) {
-            return Err("value too large to transmit".into());
-        }
+        let jd = i32::try_from(jd).map_err(|_| "value too large to transmit")?;
 
-        types::date_to_sql(jd as i32, w);
+        types::date_to_sql(jd, w);
         Ok(IsNull::No)
     }
 
