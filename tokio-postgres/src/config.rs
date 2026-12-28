@@ -619,16 +619,10 @@ impl Config {
     ///
     /// Defaults to Hashmap::new().
     pub fn topology_keys(&mut self, topology_key: &str, priority: i64) -> &mut Config {
-        let current_zones: Option<&Vec<String>> = self.topology_keys.get(&priority);
-        if current_zones.is_none() {
-            let mut topology_vec: Vec<String> = Vec::new();
-            topology_vec.push(topology_key.to_owned());
-            self.topology_keys.insert(priority, topology_vec);
-        } else {
-            let mut current_zones_vec: Vec<String> = current_zones.unwrap().to_vec();
-            current_zones_vec.push(topology_key.to_owned());
-            self.topology_keys.insert(priority, current_zones_vec);
-        }
+        self.topology_keys
+            .entry(priority)
+            .or_default()
+            .push(topology_key.to_owned());
         self
     }
 
@@ -701,16 +695,10 @@ impl Config {
 
     ///Check if the given load_balnce value if one of the allowed values.
     pub fn is_lb_valid(&self, lb: &str) -> bool {
-        match lb.to_lowercase().as_str() {
-            "only-rr" => true,
-            "only-primary" => true,
-            "prefer-primary" => true,
-            "prefer-rr" => true,
-            "any" => true,
-            "true" => true,
-            "false" => true,
-            _ => false,
-        }
+        matches!(
+            lb.to_lowercase().as_str(),
+            "only-rr" | "only-primary" | "prefer-primary" | "prefer-rr" | "any" | "true" | "false"
+        )
     }
 
     ///Check if a given zone in Topology keys is valid
@@ -726,16 +714,10 @@ impl Config {
         if zones.len() == 1 {
             zones.push("1");
         }
-        let priority = zones[1].parse::<i64>();
-        if priority.is_err() {
-            return false;
-        } else {
-            let priorityvalue = priority.unwrap();
-            if !(1..=10).contains(&priorityvalue) {
-                return false;
-            }
+        match zones[1].parse::<i64>() {
+            Ok(priorityvalue) => (1..=10).contains(&priorityvalue),
+            Err(_) => false,
         }
-        true
     }
 
     fn param(&mut self, key: &str, value: &str) -> Result<(), Error> {

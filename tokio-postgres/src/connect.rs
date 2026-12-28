@@ -267,8 +267,9 @@ where
         //check if we are to use public hosts
         if USE_PUBLIC_IP.load(Ordering::SeqCst) {
             let public_host_map = PUBLIC_HOST_MAP.lock().unwrap().clone();
-            let public_host = public_host_map.get(&host.clone());
-            if public_host.is_none() {
+            if let Some(public_host) = public_host_map.get(&host.clone()) {
+                host = public_host.clone();
+            } else {
                 info!(
                     "Public host not available for private host {:?}, adding this to failed host list and trying another server",
                     host.clone()
@@ -276,8 +277,6 @@ where
                 decrease_connection_count(host.clone());
                 add_to_failed_host_list(host.clone());
                 continue;
-            } else {
-                host = public_host.unwrap().clone();
             }
         }
 
@@ -323,12 +322,8 @@ fn restricts_fallback(config: &Config) -> bool {
 
 fn increase_connection_count(host: Host) {
     let mut conn_map = CONNECTION_COUNT_MAP.lock().unwrap();
-    let count = conn_map.get(&host);
-    if count.is_none() {
-        conn_map.insert(host.clone(), 1);
-        debug!("Increasing connection count for {:?} to 1", host.clone());
-    } else {
-        let mut conn_count: i64 = *count.unwrap();
+    if let Some(count) = conn_map.get(&host) {
+        let mut conn_count: i64 = *count;
         conn_count += 1;
         conn_map.insert(host.clone(), conn_count);
         debug!(
@@ -336,14 +331,16 @@ fn increase_connection_count(host: Host) {
             host.clone(),
             conn_count
         );
+    } else {
+        conn_map.insert(host.clone(), 1);
+        debug!("Increasing connection count for {:?} to 1", host.clone());
     }
 }
 
 pub(crate) fn decrease_connection_count(host: Host) {
     let mut conn_map = CONNECTION_COUNT_MAP.lock().unwrap();
-    let count = conn_map.get(&host);
-    if count.is_some() {
-        let mut conn_count: i64 = *count.unwrap();
+    if let Some(count) = conn_map.get(&host) {
+        let mut conn_count: i64 = *count;
         if conn_count != 0 {
             conn_count -= 1;
             conn_map.insert(host.clone(), conn_count);
@@ -474,11 +471,7 @@ fn get_least_loaded_hosts(
     let mut least_host: Vec<Host> = Vec::new();
     for host in hosts.iter() {
         if !failed_hosts.contains_key(host) {
-            let count = conn_map.get(host);
-            let mut counter: i64 = 0;
-            if count.is_some() {
-                counter = *count.unwrap();
-            }
+            let counter: i64 = conn_map.get(host).copied().unwrap_or(0);
             if min_count > counter {
                 min_count = counter;
                 least_host.clear();
@@ -651,8 +644,9 @@ where
         //check if we are to use public hosts
         if USE_PUBLIC_IP.load(Ordering::SeqCst) {
             let public_host_map = PUBLIC_HOST_MAP.lock().unwrap().clone();
-            let public_host = public_host_map.get(&conn_host.clone());
-            if public_host.is_none() {
+            if let Some(public_host) = public_host_map.get(&conn_host.clone()) {
+                conn_host = public_host.clone();
+            } else {
                 info!(
                     "Public host not available for private host {:?}, adding this to failed host list and trying another server",
                     conn_host.clone()
@@ -660,8 +654,6 @@ where
                 add_to_failed_host_list(host.cloned().unwrap());
                 index += 1;
                 continue;
-            } else {
-                conn_host = public_host.unwrap().clone();
             }
         }
 
@@ -855,50 +847,44 @@ where
                     public_host_map.insert(host.clone(), public_ip.clone());
                     debug!("Added {:?} to host list primary", host.clone());
                 }
-            } else {
-                if !host_list_rr.contains(&host) {
-                    host_list_rr.push(host.clone());
+            } else if !host_list_rr.contains(&host) {
+                host_list_rr.push(host.clone());
+                public_host_map.insert(host.clone(), public_ip.clone());
+                debug!("Added {:?} to host list RR", host.clone());
+            }
+        } else if failed_host_list.get(&host).unwrap().elapsed()
+            > config.failed_host_reconnect_delay_secs
+        {
+            failed_host_list.remove(&host);
+            debug!(
+                "Marking {:?} as UP since failed-host-reconnect-delay-secs has elapsed",
+                host.clone()
+            );
+            if nodetype == "primary" {
+                if !host_list_primary.contains(&host) {
+                    host_list_primary.push(host.clone());
                     public_host_map.insert(host.clone(), public_ip.clone());
-                    debug!("Added {:?} to host list RR", host.clone());
+                    debug!("Added {:?} to host list primary", host.clone());
                 }
+            } else if !host_list_rr.contains(&host) {
+                host_list_rr.push(host.clone());
+                public_host_map.insert(host.clone(), public_ip.clone());
+                debug!("Added {:?} to host list RR", host.clone());
             }
-        } else {
-            if failed_host_list.get(&host).unwrap().elapsed()
-                > config.failed_host_reconnect_delay_secs
-            {
-                failed_host_list.remove(&host);
-                debug!(
-                    "Marking {:?} as UP since failed-host-reconnect-delay-secs has elapsed",
-                    host.clone()
-                );
-                if nodetype == "primary" {
-                    if !host_list_primary.contains(&host) {
-                        host_list_primary.push(host.clone());
-                        public_host_map.insert(host.clone(), public_ip.clone());
-                        debug!("Added {:?} to host list primary", host.clone());
-                    }
-                } else {
-                    if !host_list_rr.contains(&host) {
-                        host_list_rr.push(host.clone());
-                        public_host_map.insert(host.clone(), public_ip.clone());
-                        debug!("Added {:?} to host list RR", host.clone());
-                    }
-                }
-                make_connection_count_zero(host.clone());
-            } else if host_list_primary.contains(&host) || host_list_rr.contains(&host) {
-                debug!(
-                    "Treating {:?} as DOWN since failed-host-reconnect-delay-secs has not elapsed",
-                    host.clone()
-                );
-                if host_list_primary.contains(&host) {
-                    let index = host_list_primary.iter().position(|x| *x == host).unwrap();
-                    host_list_primary.remove(index);
-                } else {
-                    let index = host_list_rr.iter().position(|x| *x == host).unwrap();
-                    host_list_rr.remove(index);
-                }
-                public_host_map.remove(&host);
+            make_connection_count_zero(host.clone());
+        } else if host_list_primary.contains(&host) || host_list_rr.contains(&host) {
+            debug!(
+                "Treating {:?} as DOWN since failed-host-reconnect-delay-secs has not elapsed",
+                host.clone()
+            );
+            if host_list_primary.contains(&host) {
+                let index = host_list_primary.iter().position(|x| *x == host).unwrap();
+                host_list_primary.remove(index);
+            } else {
+                let index = host_list_rr.iter().position(|x| *x == host).unwrap();
+                host_list_rr.remove(index);
             }
+            public_host_map.remove(&host);
         }
 
         if nodetype == "primary" {
@@ -913,8 +899,7 @@ where
                         .insert(placement_zone.clone(), present_hosts.to_vec());
                 }
             } else {
-                let mut host_vec: Vec<Host> = Vec::new();
-                host_vec.push(host.clone());
+                let host_vec: Vec<Host> = vec![host.clone()];
                 placement_info_map_primary.insert(placement_zone.clone(), host_vec);
             }
 
@@ -929,8 +914,7 @@ where
                         .insert(star_placement_zone.clone(), star_present_hosts.to_vec());
                 }
             } else {
-                let mut star_host_vec: Vec<Host> = Vec::new();
-                star_host_vec.push(host.clone());
+                let star_host_vec: Vec<Host> = vec![host.clone()];
                 placement_info_map_primary.insert(star_placement_zone.clone(), star_host_vec);
             }
         } else {
@@ -942,8 +926,7 @@ where
                     placement_info_map_rr.insert(placement_zone, present_hosts.to_vec());
                 }
             } else {
-                let mut host_vec: Vec<Host> = Vec::new();
-                host_vec.push(host.clone());
+                let host_vec: Vec<Host> = vec![host.clone()];
                 placement_info_map_rr.insert(placement_zone, host_vec);
             }
 
@@ -957,8 +940,7 @@ where
                     placement_info_map_rr.insert(star_placement_zone, star_present_hosts.to_vec());
                 }
             } else {
-                let mut star_host_vec: Vec<Host> = Vec::new();
-                star_host_vec.push(host.clone());
+                let star_host_vec: Vec<Host> = vec![host.clone()];
                 placement_info_map_rr.insert(star_placement_zone, star_host_vec);
             }
         }
