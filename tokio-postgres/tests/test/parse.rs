@@ -1,8 +1,8 @@
 use std::time::Duration;
-use yb_tokio_postgres::config::{Config, TargetSessionAttrs};
+use yb_tokio_postgres::config::{Config, SslNegotiation, TargetSessionAttrs};
 
 fn check(s: &str, config: &Config) {
-    assert_eq!(s.parse::<Config>().expect(s), *config, "`{}`", s);
+    assert_eq!(s.parse::<Config>().expect(s), *config, "`{s}`");
 }
 
 #[test]
@@ -33,6 +33,18 @@ fn settings() {
             .keepalives(false)
             .keepalives_idle(Duration::from_secs(30))
             .target_session_attrs(TargetSessionAttrs::ReadWrite),
+    );
+    check(
+        "connect_timeout=3 keepalives=0 keepalives_idle=30 target_session_attrs=read-only",
+        Config::new()
+            .connect_timeout(Duration::from_secs(3))
+            .keepalives(false)
+            .keepalives_idle(Duration::from_secs(30))
+            .target_session_attrs(TargetSessionAttrs::ReadOnly),
+    );
+    check(
+        "sslnegotiation=direct",
+        Config::new().ssl_negotiation(SslNegotiation::Direct),
     );
 }
 
@@ -129,4 +141,29 @@ fn url() {
             .port(5433)
             .dbname("dbname"),
     )
+}
+
+#[test]
+fn tcp_user_timeout_milliseconds() {
+    for value in [1, 15000, i32::MAX] {
+        let expected = Config::new()
+            .tcp_user_timeout(Duration::from_millis(value as u64))
+            .clone();
+        check(&format!("tcp_user_timeout={value}"), &expected);
+        check(
+            &format!("postgresql://?tcp_user_timeout={value}"),
+            &expected,
+        );
+    }
+}
+
+#[test]
+fn tcp_user_timeout_nonpositive() {
+    for value in [0, -1] {
+        check(&format!("tcp_user_timeout={value}"), &Config::new());
+        check(
+            &format!("postgresql://?tcp_user_timeout={value}"),
+            &Config::new(),
+        );
+    }
 }
